@@ -1,0 +1,8 @@
+# CircuitPython settings template - fill in and upload to enable Web Workflow.
+# Then browse to http://<board-ip>/ (or http://cpy-XXXXXX.local/) to edit files.
+
+# CIRCUITPY_WIFI_SSID = "your-ssid"
+# CIRCUITPY_WIFI_PASSWORD = "your-wifi-password"
+# CIRCUITPY_WEB_API_PASSWORD = "choose-a-password"
+# CIRCUITPY_WEB_API_PORT = 80
+# CIRCUITPY_WEB_INSTANCE_NAME = "feather-lightshow"

@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+boot_out.txt
+battery_log.csv
