@@ -120,6 +120,9 @@ Other ways to edit files on the board:
   <https://code.circuitpython.org>.
 - **Bluetooth:** <https://code.circuitpython.org> in Chrome or Chromium; select the board when prompted.
 
+`code.py` disables the Wi-Fi radio at startup to reduce power use. To use Web
+Workflow, remove `wifi.radio.enabled = False` from `code.py` and reboot.
+
 ## Battery check
 
 Read the LiPo voltage from the REPL. `VOLTAGE_MONITOR` sits behind a ÷2 divider,
@@ -137,6 +140,23 @@ Software can't read the charge state. Look at the orange **CHG** LED instead:
 on means charging, off means done (or no battery), and fast flicker usually
 means no battery is connected.
 
+### Power saving
+
+When `POWER_SAVE = True` (the default, at the top of `code.py`), startup does
+the following:
+
+- Turns off the Wi-Fi radio. Web Workflow is unavailable while code.py runs.
+- Turns off Bluetooth. The BLE workflow and `CIRCUITPYad62` are unavailable
+  while code.py runs.
+- Lowers the CPU clock to `CPU_MHZ` (default 160 MHz). The main loop paces
+  frames, subtracting compute time from each frame delay, so effects keep
+  their speed. At 80 MHz the heavier effects (aurora, bouncing_balls,
+  wave_interference) can't keep up and slow down.
+- Switches off the on-board NeoPixel/STEMMA I2C power rail (`NEOPIXEL_I2C_POWER`).
+
+The serial console, `upload.py` and `download.py` still work. Set
+`POWER_SAVE = False` to keep the radios on, for example to use Web Workflow.
+
 ### Battery runtime log
 
 `code.py` appends the uptime in minutes and the battery voltage to
@@ -153,8 +173,9 @@ The last line before the next `# boot` is the runtime. Each line is about 12
 bytes, so a full day of logging is only about 17 KB. Delete the file now and
 then.
 
-With the strip on external power, the board draws roughly 50–70 mA. That gives
-an estimated 4.5–6.3 h on a 350 mAh LiPo.
+With the strip on external power, the board draws roughly 50–70 mA at full
+speed with radios on (4.5–6.3 h on a 350 mAh LiPo). With power saving on, the
+draw should be lower and the runtime longer. Measure it with the log.
 
 ## Reflashing / updating CircuitPython
 

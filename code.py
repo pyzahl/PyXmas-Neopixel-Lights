@@ -10,6 +10,9 @@ import random
 import board
 import analogio
 import neopixel
+import wifi
+
+wifi.radio.enabled = False
 
 PIXEL_PIN = board.D12      # data pin for the strip
 NUM_PIXELS = 24
@@ -17,6 +20,39 @@ BRIGHTNESS = 0.3           # 0.0 .. 1.0 (keep low on USB power)
 SHOW_SECONDS = 8           # how long each effect runs before switching
 BATTERY_LOG = "/battery_log.csv"   # set to None to disable runtime logging
 LOG_EVERY = 60             # seconds between log entries
+
+# ---------------- power saving (matters on battery) ----------------
+POWER_SAVE = True          # radios off + lower CPU clock
+CPU_MHZ = 160              # 240 = full speed, 160 = smooth effects, 80 = effects slow down
+
+if POWER_SAVE:
+    import microcontroller
+    try:
+        import wifi
+        wifi.radio.enabled = False          # no Wi-Fi (Web Workflow unavailable)
+    except Exception as e:
+        print("wifi off failed:", e)
+    try:
+        import _bleio
+        _bleio.adapter.enabled = False      # no BLE (BLE file workflow unavailable)
+    except Exception as e:
+        print("ble off failed:", e)
+    try:
+        microcontroller.cpu.frequency = CPU_MHZ * 1_000_000
+    except Exception as e:
+        print("cpu clock change failed:", e)
+    try:                                    # on-board NeoPixel + STEMMA I2C rail off
+        import digitalio
+        _rail = digitalio.DigitalInOut(board.NEOPIXEL_I2C_POWER)
+        _rail.switch_to_output(False)
+    except Exception as e:
+        print("rail off failed:", e)
+    try:
+        print("Power save: wifi=%s ble=%s cpu=%d MHz" % (
+            wifi.radio.enabled, _bleio.adapter.enabled,
+            microcontroller.cpu.frequency // 1_000_000))
+    except Exception:
+        pass
 
 pixels = neopixel.NeoPixel(PIXEL_PIN, NUM_PIXELS, brightness=BRIGHTNESS,
                            auto_write=False, pixel_order=neopixel.GRB)
@@ -465,10 +501,18 @@ while True:
     last = effect
     print("Effect:", effect.__name__)
     end = time.monotonic() + SHOW_SECONDS
+    frame_end = time.monotonic()
     for delay in effect():
         pixels.show()
-        time.sleep(delay)
-        if time.monotonic() >= end:
+        # frame pacing: compute time is taken out of the delay, so effects keep
+        # their speed at lower CPU clocks
+        frame_end += delay
+        now = time.monotonic()
+        if frame_end > now:
+            time.sleep(frame_end - now)
+        else:
+            frame_end = now
+        if now >= end:
             break
     # quick fade-out between effects
     for _ in range(12):
