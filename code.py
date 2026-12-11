@@ -10,13 +10,14 @@ import random
 import board
 import analogio
 import neopixel
+import supervisor
 import wifi
 
 wifi.radio.enabled = False
 
 PIXEL_PIN = board.D12      # data pin for the strip
 NUM_PIXELS = 24
-BRIGHTNESS = 0.3           # 0.0 .. 1.0 (keep low on USB power)
+BRIGHTNESS = 0.6           # 0.0 .. 1.0 (keep low on USB power)
 SHOW_SECONDS = 8           # how long each effect runs before switching
 BATTERY_LOG = "/battery_log.csv"   # set to None to disable runtime logging
 LOG_EVERY = 60             # seconds between log entries
@@ -380,7 +381,7 @@ def warm_glitter():
         for _ in range(random.randint(0, 2)):
             glow[random.randrange(NUM_PIXELS)] = 1.0
         for i in range(NUM_PIXELS):
-            base = dim(WARM_WHITE, 0.25 + 0.05 * math.sin(i + time.monotonic() * 3))
+            base = dim(WARM_WHITE, 0.25 + 0.05 * math.sin(i + (now_ms() % 60000) * 0.003))
             pixels[i] = mix(base, WHITE, glow[i])
             glow[i] *= 0.8
         yield 0.025
@@ -485,31 +486,50 @@ def log_line(text):
         print("log failed:", e)
 
 
-boot_time = time.monotonic()
+# ---------------- clock ----------------
+# time.monotonic() is a low-precision float in CircuitPython: after ~1 day it
+# can't resolve 20 ms frame delays and around 72 h it effectively stops, which
+# froze the show after 3 days of non-stop running. Use the integer
+# supervisor.ticks_ms() counter instead (wraps every 2**29 ms ~ 6.2 days) and
+# unwrap it into an ever-growing integer millisecond uptime.
+_TICKS_MASK = (1 << 29) - 1
+_last_ticks = supervisor.ticks_ms()
+_uptime_ms = 0
+
+
+def now_ms():
+    """Milliseconds since boot as an unbounded int (never loses precision)."""
+    global _last_ticks, _uptime_ms
+    t = supervisor.ticks_ms()
+    _uptime_ms += (t - _last_ticks) & _TICKS_MASK
+    _last_ticks = t
+    return _uptime_ms
+
+
 log_line("# boot, %.3f V" % battery_volts())
-next_log = boot_time + LOG_EVERY
+next_log = LOG_EVERY * 1000
 
 # ---------------- main loop ----------------
 last = None
 while True:
-    if time.monotonic() >= next_log:
-        next_log += LOG_EVERY
+    if now_ms() >= next_log:
+        next_log += LOG_EVERY * 1000
         v = battery_volts()
-        log_line("%.1f,%.3f" % ((time.monotonic() - boot_time) / 60, v))
+        log_line("%.1f,%.3f" % (now_ms() / 60000, v))
         print("Battery: %.3f V" % v)
     effect = random.choice([e for e in EFFECTS if e is not last])
     last = effect
     print("Effect:", effect.__name__)
-    end = time.monotonic() + SHOW_SECONDS
-    frame_end = time.monotonic()
+    end = now_ms() + SHOW_SECONDS * 1000
+    frame_end = now_ms()
     for delay in effect():
         pixels.show()
         # frame pacing: compute time is taken out of the delay, so effects keep
         # their speed at lower CPU clocks
-        frame_end += delay
-        now = time.monotonic()
+        frame_end += int(delay * 1000)
+        now = now_ms()
         if frame_end > now:
-            time.sleep(frame_end - now)
+            time.sleep((frame_end - now) / 1000)
         else:
             frame_end = now
         if now >= end:
